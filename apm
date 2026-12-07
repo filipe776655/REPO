@@ -186,10 +186,10 @@ build_make() {
     PKG_DEST="/var/aster/apm/$PKG/pkg"
     mkdir -p "$PKG_DEST"
 
-    # Se tiver script ./configure, roda primeiro com prefixo /usr padrão
     if [ -f "./configure" ]; then
         log "Executando ./configure..."
-        ./configure --prefix=/usr || error "Falha na etapa de ./configure."
+        # Passa os argumentos que o usuário colocou na tag [Z] para o configure!
+        ./configure --prefix=/usr "$@" || error "Falha na etapa de ./configure."
     fi
 
     if [ ! -f "Makefile" ] && [ ! -f "makefile" ]; then
@@ -197,20 +197,19 @@ build_make() {
     fi
 
     log "Compilando projeto..."
-    make -j$(nproc) || error "Falha na compilação com 'make'."
+    make -j$(nproc) || error "Compilação falhou."
 
     log "Instalando no diretório de staging..."
-    make DESTDIR="$PKG_DEST" install || error "Falha no 'make install'."
+    make DESTDIR="$PKG_DEST" install || error "Instalação no staging falhou."
 
-    log "Gerando manifesto dos arquivos instalados..."
+    log "Gerando manifesto..."
     PKG_DB="$DB_DIR/$PKG"
     mkdir -p "$PKG_DB"
 
-    # Gera a lista de arquivos com caminhos absolutos reais
     cd "$PKG_DEST"
     find . -type f -o -type l | sed 's/^\.//' > "$PKG_DB/manifest"
 
-    log "Copiando arquivos para o sistema real..."
+    log "Instalando no sistema de forma segura..."
     safe_install "$PKG_DEST"
 }
 
@@ -308,13 +307,20 @@ case "$ACTION" in
 
             if [ "$BUILD_COMMAND" = "cmake" ]; then
                 build_cmake
-            elif [ "$BUILD_COMMAND" = "make" ]; then
+	    elif [ "$BUILD_COMMAND" = "make" ]; then
                 build_make
-            else
+            elif echo "$BUILD_COMMAND" | grep -q "^make[[:space:]]"; then
+                MAKE_ARGS=$(echo "$BUILD_COMMAND" | sed 's/^make[[:space:]]*//')
+                build_make $MAKE_ARGS
+# --- para casos em que as funçoes nao resolvem
+	    else
                 # para comandos soltos no [Z]
                 eval "$BUILD_COMMAND"
+                PKG_DB="$DB_DIR/$PKG"
+                mkdir -p "$PKG_DB"
+                # precisamos rastrear o manifest
             fi
-
+# ---
             # Salva a versão no banco de dados
             PKG_DB="$DB_DIR/$PKG"
             mkdir -p "$PKG_DB"
