@@ -1,0 +1,362 @@
+#!/bin/sh
+#
+# APM - Aster Package Manager (Source-based)
+#
+
+VERSION="0.1"
+ARCH="x86_64"
+DB_DIR="/var/aster/installed"
+REPO_DIR="/var/aster/repo"
+
+# Cores
+c_red='\033[1;31m'
+c_green='\033[1;32m'
+c_reset='\033[m'
+
+log() {
+    printf "${c_green}==>${c_reset} %s\n" "$1"
+}
+
+error() {
+    printf "${c_red}ERROR:${c_reset} %s\n" "$1" >&2
+    exit 1
+}
+
+print_help() {
+    echo "Uso: apm <pacote> [opções]"
+    echo ""
+    echo "Opções:"
+    echo "  -i          Baixa, compila e instala o pacote"
+    echo "  -r          Remove o pacote"
+    echo "  -l          Lista ou busca pacotes instalados"
+    echo "  -s          Lista ou busca pacotes no repositório"
+    echo "  -v          Mostra a versão do package manager"
+}
+
+list_repo() {
+    for d in "$REPO_DIR"/*/; do
+        [ -d "$d" ] && basename "$d"
+    done
+}
+
+# Validação básica de argumentos
+if [ $# -eq 0 ]; then
+    print_help
+    exit 0
+fi
+
+# Parsing de comandos globais
+case "$1" in
+    -v|--version)
+        echo "Aster package manager v$VERSION ($ARCH)"
+        exit 0
+        ;;
+    -h|--help)
+        print_help
+        exit 0
+        ;;
+    -l|--list)
+        [ ! -d "$DB_DIR" ] && error "Nenhum pacote instalado ainda ($DB_DIR não existe)."
+        ls -1 "$DB_DIR"
+        exit 0
+        ;;
+    -s|--search)
+        [ ! -d "$REPO_DIR" ] && error "Repositório $REPO_DIR não encontrado."
+        list_repo
+        exit 0
+        ;;
+esac
+
+PKG="$1"
+ACTION="$2"
+
+# funçoes
+ask_confirmation() {
+    printf "o seguinte pacote será instalado: %s\n" "$PKG"
+    printf "Deseja continuar? [y/n]: "
+    read -r response
+    case "$response" in
+        [yY]|[yY][eE][sS]) return 0 ;;
+        *) error "Instalação abortada." ;;
+    esac
+}
+
+# TODO, permitir o usuario modificar CFLAGS
+
+setup_build_env() {
+    export CC=clang
+    export CXX=clang++
+    export LDFLAGS="-fuse-ld=lld"
+    export CFLAGS="-O2 -pipe"
+    export CXXFLAGS="$CFLAGS"
+}
+
+check_root() {
+    if [ "$(id -u)" -ne 0 ]; then
+        error "O APM precisa ser executado como root."
+    fi
+}
+
+apply_patches() {
+    # Extrai todas as linhas [P] (se não houver nenhuma, segue normalmente)
+    grep '\[P\]' "$RECIPE_FILE" > /tmp/.apm-patches-$$ || true
+
+    while IFS= read -r patch_line; do
+        PATCH_FILE=$(printf '%s\n' "$patch_line" | sed 's/.*\[P\][[:space:]]*//' | tr -d '[:space:]')
+        [ -z "$PATCH_FILE" ] && continue
+
+        PATCH_PATH="$RECIPE_DIR/$PATCH_FILE"
+        if [ ! -f "$PATCH_PATH" ]; then
+            rm -f /tmp/.apm-patches-$$
+            error "Patch '$PATCH_FILE' não encontrado em $RECIPE_DIR."
+        fi
+
+        log "Aplicando patch: $PATCH_FILE"
+        patch -p1 < "$PATCH_PATH" || {
+            rm -f /tmp/.apm-patches-$$
+            error "Falha ao aplicar o patch: $PATCH_FILE"
+        }
+    done < /tmp/.apm-patches-$$
+
+    rm -f /tmp/.apm-patches-$$
+}
+
+# abstraçoes de build
+
+# instalaçoes atomicas
+safe_install() {
+    STAGING_DIR="$1"
+
+    # Cria os diretórios necessários na raiz primeiro
+    find "$STAGING_DIR" -type d > /tmp/.apm-dirs-$$
+    while IFS= read -r dir; do
+        target_dir="/${dir#"$STAGING_DIR/"}"
+        [ "$dir" != "$STAGING_DIR" ] && mkdir -p "$target_dir"
+    done < /tmp/.apm-dirs-$$
+    rm -f /tmp/.apm-dirs-$$
+
+    # Instala arquivos e links simbólicos atomicamente
+    find "$STAGING_DIR" -type f -o -type l > /tmp/.apm-files-$$
+    while IFS= read -r file; do
+        target_file="/${file#"$STAGING_DIR/"}"
+        target_dir=$(dirname "$target_file")
+        tmp_target="$target_dir/.apm-tmp-$$-$(basename "$target_file")"
+
+        # 1. Copia para um arquivo temporário no mesmo diretório de destino
+        cp -a "$file" "$tmp_target" || { rm -f /tmp/.apm-files-$$; error "Falha ao preparar cópia de $target_file"; }
+
+        # 2. Renomeia atomicamente por cima do arquivo real
+        mv -f "$tmp_target" "$target_file" || { rm -f /tmp/.apm-files-$$; error "Falha ao instalar atomicamente $target_file"; }
+    done < /tmp/.apm-files-$$
+    rm -f /tmp/.apm-files-$$
+}
+
+# CMAKE
+build_cmake() {
+    log "Build via CMake"
+    PKG_DEST="/var/aster/apm/$PKG/pkg"
+    mkdir -p "$PKG_DEST"
+
+    cmake -B build \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_C_COMPILER="$CC" \
+        -DCMAKE_CXX_COMPILER="$CXX" \
+        -DCMAKE_BUILD_TYPE=Release || error "Falha na configuração CMake."
+
+    log "Compilando projeto..."
+    cmake --build build -j$(nproc) || error "Falha na compilação CMake."
+
+    log "Instalando no diretório de staging..."
+    DESTDIR="$PKG_DEST" cmake --build build --target install || error "Falha no install CMake."
+
+    log "Gerando log dos arquivos instalados..."
+    PKG_DB="$DB_DIR/$PKG"
+    mkdir -p "$PKG_DB"
+    cd "$PKG_DEST"
+    find . -type f -o -type l | sed 's/^\.//' > "$PKG_DB/manifest"
+
+    log "Instalando arquivos no sistema de forma segura..."
+    safe_install "$PKG_DEST"
+}
+
+# GNU/MAKE
+build_make() {
+    log "Build via GNU Autotools/Make detectado."
+
+    PKG_DEST="/var/aster/apm/$PKG/pkg"
+    mkdir -p "$PKG_DEST"
+
+    # Se tiver script ./configure, roda primeiro com prefixo /usr padrão
+    if [ -f "./configure" ]; then
+        log "Executando ./configure..."
+        ./configure --prefix=/usr || error "Falha na etapa de ./configure."
+    fi
+
+    if [ ! -f "Makefile" ] && [ ! -f "makefile" ]; then
+        error "Nenhum Makefile ou script ./configure encontrado no pacote."
+    fi
+
+    log "Compilando projeto..."
+    make -j$(nproc) || error "Falha na compilação com 'make'."
+
+    log "Instalando no diretório de staging..."
+    make DESTDIR="$PKG_DEST" install || error "Falha no 'make install'."
+
+    log "Gerando manifesto dos arquivos instalados..."
+    PKG_DB="$DB_DIR/$PKG"
+    mkdir -p "$PKG_DB"
+
+    # Gera a lista de arquivos com caminhos absolutos reais
+    cd "$PKG_DEST"
+    find . -type f -o -type l | sed 's/^\.//' > "$PKG_DB/manifest"
+
+    log "Copiando arquivos para o sistema real..."
+    safe_install "$PKG_DEST"
+}
+
+# --- fim das funçoes
+
+if [ -z "$ACTION" ]; then
+    error "Ação inválida. Use 'apm <pacote> -i', '-r', '-l' ou '-s'."
+fi
+
+case "$ACTION" in
+    -l|--list)
+        [ ! -d "$DB_DIR" ] && error "Nenhum pacote instalado ainda ($DB_DIR não existe)."
+        if ! ls -1 "$DB_DIR" | grep "$PKG"; then
+            log "Nenhum pacote instalado encontrado com '$PKG'."
+        fi
+        ;;
+
+    -s|--search)
+        [ ! -d "$REPO_DIR" ] && error "Repositório $REPO_DIR não encontrado."
+        if ! list_repo | grep "$PKG"; then
+            log "Nenhum pacote no repositório encontrado com '$PKG'."
+        fi
+        ;;
+
+    -i|--install)
+
+        check_root # checagem de root
+
+        # Procura a pasta do pacote primeiro no repositório central, depois na pasta atual
+        if [ -f "$REPO_DIR/$PKG/${PKG}.apm" ]; then
+            RECIPE_DIR="$REPO_DIR/$PKG"
+            RECIPE_FILE="$RECIPE_DIR/${PKG}.apm"
+        elif [ -f "$PKG/${PKG}.apm" ]; then
+            RECIPE_DIR="$(cd "$PKG" && pwd)"
+            RECIPE_FILE="$RECIPE_DIR/${PKG}.apm"
+        else
+            error "Receita '$PKG/${PKG}.apm' não encontrada em $REPO_DIR nem na pasta atual."
+        fi
+
+        # Extração unificada das tags
+        EXPECTED_HASH=$(grep '\[H\]' "$RECIPE_FILE" | sed 's/.*\[H\][[:space:]]*//' | tr -d '[:space:]')
+        DOWNLOAD_URL=$(grep '\[D\]' "$RECIPE_FILE" | sed 's/.*\[D\][[:space:]]*//' | tr -d '[:space:]')
+        PKG_VERSION=$(grep '\[V\]' "$RECIPE_FILE" | sed 's/.*\[V\][[:space:]]*//' | tr -d '[:space:]')
+        BUILD_COMMAND=$(grep '\[Z\]' "$RECIPE_FILE" | sed 's/.*\[Z\][[:space:]]*//')
+
+        [ -z "$EXPECTED_HASH" ] && error "[H] faltando."
+        [ -z "$DOWNLOAD_URL" ]  && error "[D] faltando."
+        [ -z "$PKG_VERSION" ]   && error "[V] faltando."
+        [ -z "$BUILD_COMMAND" ] && error "[Z] faltando."
+
+        log "Iniciando processo para o pacote: $PKG-$PKG_VERSION"
+        ask_confirmation
+
+        # Captura de interrupções (Ctrl+C / SIGTERM) para não deixar lixo no disco
+        trap 'echo ""; cd / && rm -rf "/var/aster/apm/$PKG"; [ ! -f "$DB_DIR/$PKG/version" ] && rm -rf "$DB_DIR/$PKG"; rm -f /tmp/.apm-*-$$; error "Processo interrompido pelo usuário. Limpeza concluída."' INT TERM
+
+        # Setup da pasta de build
+        BUILD_DIR="/var/aster/apm/$PKG/comp"
+        mkdir -p "$BUILD_DIR"
+
+        log "Baixando em $BUILD_DIR..."
+        wget -P "$BUILD_DIR" "$DOWNLOAD_URL"
+
+        FILENAME=$(basename "$DOWNLOAD_URL")
+        FILE_PATH="$BUILD_DIR/$FILENAME"
+        [ ! -f "$FILE_PATH" ] && error "Download falhou."
+
+        log "Verificando integridade..."
+        RECEIVED_HASH=$(sha256sum "$FILE_PATH" | awk '{print $1}')
+
+        if [ "$RECEIVED_HASH" = "$EXPECTED_HASH" ]; then
+            log "sha256 correct"
+            log "Extraindo"
+            tar -xf "$FILE_PATH" -C "$BUILD_DIR" --strip-components=1
+
+            # Aplica patches [P] (se existirem) dentro do diretório extraído antes do build
+            cd "$BUILD_DIR"
+            apply_patches
+
+            # --- IMPORTANTE --- parte que realmente faz o compile ---
+
+            log "Configurando ambiente e compilando..."
+            setup_build_env
+
+            if [ "$BUILD_COMMAND" = "cmake" ]; then
+                build_cmake
+            elif [ "$BUILD_COMMAND" = "make" ]; then
+                build_make
+            else
+                # para comandos soltos no [Z]
+                eval "$BUILD_COMMAND"
+            fi
+
+            # Salva a versão no banco de dados
+            PKG_DB="$DB_DIR/$PKG"
+            mkdir -p "$PKG_DB"
+            echo "$PKG_VERSION" > "$PKG_DB/version"
+
+            # --- LIMPEZA DE DISCO PÓS-BUILD ---
+            log "Limpando arquivos temporários de compilação..."
+            cd / && rm -rf "/var/aster/apm/$PKG"
+
+            log "Instalação de $PKG-$PKG_VERSION concluída com sucesso!"
+
+        else
+            rm -f "$FILE_PATH"
+            error "Hash inválido! Esperado [$EXPECTED_HASH], recebido [$RECEIVED_HASH]. Arquivo deletado por segurança."
+        fi
+        ;;
+
+    -r|--remove)
+
+        check_root # checagem de root
+
+        PKG_DB="$DB_DIR/$PKG"
+
+        if [ ! -d "$PKG_DB" ]; then
+            error "Pacote '$PKG' não parece estar instalado (registro em $PKG_DB não encontrado)."
+        fi
+
+        MANIFEST_FILE="$PKG_DB/manifest"
+        if [ ! -f "$MANIFEST_FILE" ]; then
+            error "Manifesto do pacote '$PKG' não encontrado. Não é possível remover com segurança."
+        fi
+
+        printf "Tem certeza que deseja remover o pacote: %s? [y/n]: " "$PKG"
+        read -r response
+        case "$response" in
+            [yY]|[yY][eE][sS]) ;;
+            *) error "Remoção abortada." ;;
+        esac
+
+        log "Removendo arquivos de $PKG..."
+        while IFS= read -r file; do
+            if [ -f "$file" ] || [ -h "$file" ]; then
+                rm -f "$file"
+            elif [ -d "$file" ]; then
+                rmdir "$file" 2>/dev/null || true
+            fi
+        done < "$MANIFEST_FILE"
+
+        rm -rf "$PKG_DB"
+        log "Pacote $PKG removido com sucesso!"
+        ;;
+
+    *)
+        error "Comando desconhecido: $ACTION"
+        ;;
+esac
