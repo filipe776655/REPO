@@ -1,0 +1,6 @@
+[D] https://astron.com/pub/file/file-5.48.tar.gz
+[H] ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283
+[V] 5.48
+[P] disable.att3b.debian.patch
+[P] stricter-postscript-magic.debian.patch 
+[Z] make
