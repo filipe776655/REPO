@@ -98,7 +98,7 @@ check_root() {
 }
 
 apply_patches() {
-    # Extrai todas as linhas [P] (se não houver nenhuma, segue normalmente)
+    # Extrai todas as linhas [P]
     grep '\[P\]' "$RECIPE_FILE" > /tmp/.apm-patches-$$ || true
 
     while IFS= read -r patch_line; do
@@ -260,6 +260,17 @@ case "$ACTION" in
         [ -z "$DOWNLOAD_URL" ]  && error "[D] faltando."
         [ -z "$PKG_VERSION" ]   && error "[V] faltando."
         [ -z "$BUILD_COMMAND" ] && error "[Z] faltando."
+
+	# Checagem de pacote já instalado
+        PKG_DB="$DB_DIR/$PKG"
+        if [ -f "$PKG_DB/version" ]; then
+            INSTALLED_VERSION=$(cat "$PKG_DB/version" | tr -d '[:space:]')
+            if [ "$INSTALLED_VERSION" = "$PKG_VERSION" ]; then
+                error "O pacote '$PKG-$PKG_VERSION' já está instalado."
+            else
+                log "Atualização detectada: $PKG-$INSTALLED_VERSION -> $PKG-$PKG_VERSION"
+            fi
+        fi
 
         log "Iniciando processo para o pacote: $PKG-$PKG_VERSION"
         ask_confirmation
