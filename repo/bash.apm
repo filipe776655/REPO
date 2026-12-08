@@ -1,0 +1,27 @@
+# can be used https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz, but "ftp.gnu.org" is too slow".
+[D] https://gnu.c3sl.ufpr.br/ftp/bash/bash-5.3.tar.gz
+[H] 0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba
+[V] 5.3
+[P] bash-noinfo.alpine.patch
+[P] fc-wraparound-sigill.chimera.patch
+[P] bash53-001.gnu.patch
+[P] bash53-002.gnu.patch
+[P] bash53-003.gnu.patch
+[P] bash53-004.gnu.patch
+[P] bash53-005.gnu.patch
+[P] bash53-006.gnu.patch
+[P] bash53-007.gnu.patch
+[P] bash53-008.gnu.patch
+[P] bash53-009.gnu.patch
+[P] bash53-010.gnu.patch
+[P] bash53-011.gnu.patch
+[P] bash53-012.gnu.patch
+[P] bash53-013.gnu.patch
+[P] bash53-014.gnu.patch
+[P] bash53-015.gnu.patch
+[P] bash53-016.gnu.patch
+[P] bash53-017.gnu.patch
+[P] bash53-018.gnu.patch
+[P] bash53-019.gnu.patch
+[P] bash53-020.gnu.patch
+[Z] make --bindir=/bin --without-bash-malloc --disable-nls
