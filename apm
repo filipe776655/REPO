@@ -136,7 +136,8 @@ safe_install() {
     rm -f /tmp/.apm-dirs-$$
 
     # Instala arquivos e links simbólicos atomicamente
-    find "$STAGING_DIR" -type f -o -type l > /tmp/.apm-files-$$
+    find "$STAGING_DIR" -type f > /tmp/.apm-files-$$ # instala arquivos
+    find "$STAGING_DIR" -type l >> /tmp/.apm-files-$$ # instala links simbolicos DEPOIS de arquivos
     while IFS= read -r file; do
         target_file="/${file#"$STAGING_DIR/"}"
         target_dir=$(dirname "$target_file")
