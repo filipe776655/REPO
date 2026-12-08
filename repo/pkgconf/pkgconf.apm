@@ -1,5 +1,10 @@
-[D] https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz
+# "https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xzi" a good alternative in case of donwtime, but is kinda slow
+[D] https://gentoo.osuosl.org/distfiles/94/pkgconf-3.0.11.tar.xz
 [H] d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4
 [V] 3.0.11
 [Z] make
 [POST_INSTALL] rm -f /usr/bin/pkg-config &&  ln -sv pkgconf   /usr/bin/pkg-config
+# in the 3.2 version of pkgconf the gnu autotools will be deprecated, and pkgconf is gonna use meson
+# THIS SUCKS, i gonna need to patch pkgconf so it can go back to using gnu autotools.
+# ---
+# i use rm -f /usr/bin/pkg-config, instead of -f on ln, because this increase readability of the recepie.
