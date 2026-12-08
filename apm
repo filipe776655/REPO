@@ -254,13 +254,15 @@ case "$ACTION" in
         DOWNLOAD_URL=$(grep '\[D\]' "$RECIPE_FILE" | sed 's/.*\[D\][[:space:]]*//' | tr -d '[:space:]')
         PKG_VERSION=$(grep '\[V\]' "$RECIPE_FILE" | sed 's/.*\[V\][[:space:]]*//' | tr -d '[:space:]')
         BUILD_COMMAND=$(grep '\[Z\]' "$RECIPE_FILE" | sed 's/.*\[Z\][[:space:]]*//')
+        PRE_INSTALL_CMD=$(grep '\[PRE_INSTALL\]' "$RECIPE_FILE" | sed 's/.*\[PRE_INSTALL\][[:space:]]*//')
+        POST_INSTALL_CMD=$(grep '\[POST_INSTALL\]' "$RECIPE_FILE" | sed 's/.*\[POST_INSTALL\][[:space:]]*//')
 
         [ -z "$EXPECTED_HASH" ] && error "[H] faltando."
         [ -z "$DOWNLOAD_URL" ]  && error "[D] faltando."
         [ -z "$PKG_VERSION" ]   && error "[V] faltando."
         [ -z "$BUILD_COMMAND" ] && error "[Z] faltando."
 
-	# Checagem de pacote já instalado
+        # Checagem de pacote já instalado
         PKG_DB="$DB_DIR/$PKG"
         if [ -f "$PKG_DB/version" ]; then
             INSTALLED_VERSION=$(cat "$PKG_DB/version" | tr -d '[:space:]')
@@ -300,6 +302,12 @@ case "$ACTION" in
             cd "$BUILD_DIR"
             apply_patches
 
+            # Executa [PRE_INSTALL] (se existir)
+            if [ -n "$PRE_INSTALL_CMD" ]; then
+                log "Executando PRE_INSTALL..."
+                eval "$PRE_INSTALL_CMD" || error "Falha na etapa de PRE_INSTALL."
+            fi
+
             # --- IMPORTANTE --- parte que realmente faz o compile ---
 
             log "Configurando ambiente e compilando..."
@@ -307,13 +315,13 @@ case "$ACTION" in
 
             if [ "$BUILD_COMMAND" = "cmake" ]; then
                 build_cmake
-	    elif [ "$BUILD_COMMAND" = "make" ]; then
+            elif [ "$BUILD_COMMAND" = "make" ]; then
                 build_make
             elif echo "$BUILD_COMMAND" | grep -q "^make[[:space:]]"; then
                 MAKE_ARGS=$(echo "$BUILD_COMMAND" | sed 's/^make[[:space:]]*//')
                 build_make $MAKE_ARGS
 # --- para casos em que as funçoes nao resolvem
-	    else
+            else
                 # para comandos soltos no [Z]
                 eval "$BUILD_COMMAND"
                 PKG_DB="$DB_DIR/$PKG"
@@ -321,6 +329,14 @@ case "$ACTION" in
                 # precisamos rastrear o manifest
             fi
 # ---
+
+            # Executa [POST_INSTALL] (caso exista) após o [Z]
+            if [ -n "$POST_INSTALL_CMD" ]; then
+                log "Executando POST_INSTALL..."
+                cd "$BUILD_DIR"
+                eval "$POST_INSTALL_CMD" || error "Falha na etapa de POST_INSTALL."
+            fi
+
             # Salva a versão no banco de dados
             PKG_DB="$DB_DIR/$PKG"
             mkdir -p "$PKG_DB"
