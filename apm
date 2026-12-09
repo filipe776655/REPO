@@ -309,7 +309,7 @@ case "$ACTION" in
                 build_cmake
             elif [ "$BUILD_COMMAND" = "make" ]; then
                 build_make
-            elif echo "$BUILD_COMMAND" | grep -q "^make[[:space:]]"; then
+            elif echo "$BUILD_COMMAND" | grep -q "^make[[:space:]]" && ! echo "$BUILD_COMMAND" | grep -q "&&"; then
                 MAKE_ARGS=$(echo "$BUILD_COMMAND" | sed 's/^make[[:space:]]*//')
                 build_make $MAKE_ARGS
             else
