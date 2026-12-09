@@ -152,12 +152,25 @@ safe_install() {
     rm -f /tmp/.apm-files-$$
 }
 
+# gera manifesto a partir do staging e chama safe_install
+commit_install() {
+    STAGING_DIR="$1"
+    PKG_DB="$DB_DIR/$PKG"
+    mkdir -p "$PKG_DB"
+
+    log "Gerando manifesto dos arquivos instalados..."
+    cd "$STAGING_DIR"
+    find . -type f -o -type l | sed 's/^\.//' > "$PKG_DB/manifest"
+
+    [ ! -s "$PKG_DB/manifest" ] && error "Nenhum arquivo foi encontrado no diretório de staging ($STAGING_DIR)."
+
+    log "Instalando arquivos no sistema de forma segura..."
+    safe_install "$STAGING_DIR"
+}
+
 # CMAKE
 build_cmake() {
     log "Build via CMake"
-    PKG_DEST="/var/aster/apm/$PKG/pkg"
-    mkdir -p "$PKG_DEST"
-
     cmake -B build \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DCMAKE_C_COMPILER="$CC" \
@@ -169,27 +182,14 @@ build_cmake() {
 
     log "Instalando no diretório de staging..."
     DESTDIR="$PKG_DEST" cmake --build build --target install || error "Falha no install CMake."
-
-    log "Gerando log dos arquivos instalados..."
-    PKG_DB="$DB_DIR/$PKG"
-    mkdir -p "$PKG_DB"
-    cd "$PKG_DEST"
-    find . -type f -o -type l | sed 's/^\.//' > "$PKG_DB/manifest"
-
-    log "Instalando arquivos no sistema de forma segura..."
-    safe_install "$PKG_DEST"
 }
 
 # GNU/MAKE
 build_make() {
     log "Build via GNU Autotools/Make detectado."
 
-    PKG_DEST="/var/aster/apm/$PKG/pkg"
-    mkdir -p "$PKG_DEST"
-
     if [ -f "./configure" ]; then
         log "Executando ./configure..."
-        # Passa os argumentos que o usuário colocou na tag [Z] para o configure!
         ./configure --prefix=/usr "$@" || error "Falha na etapa de ./configure."
     fi
 
@@ -202,16 +202,6 @@ build_make() {
 
     log "Instalando no diretório de staging..."
     make DESTDIR="$PKG_DEST" install || error "Instalação no staging falhou."
-
-    log "Gerando manifesto..."
-    PKG_DB="$DB_DIR/$PKG"
-    mkdir -p "$PKG_DB"
-
-    cd "$PKG_DEST"
-    find . -type f -o -type l | sed 's/^\.//' > "$PKG_DB/manifest"
-
-    log "Instalando no sistema de forma segura..."
-    safe_install "$PKG_DEST"
 }
 
 # --- fim das funçoes
@@ -280,9 +270,10 @@ case "$ACTION" in
         # Captura de interrupções (Ctrl+C / SIGTERM) para não deixar lixo no disco
         trap 'echo ""; cd / && rm -rf "/var/aster/apm/$PKG"; [ ! -f "$DB_DIR/$PKG/version" ] && rm -rf "$DB_DIR/$PKG"; rm -f /tmp/.apm-*-$$; error "Processo interrompido pelo usuário. Limpeza concluída."' INT TERM
 
-        # Setup da pasta de build
+        # Setup da pasta de build e staging universal
         BUILD_DIR="/var/aster/apm/$PKG/comp"
-        mkdir -p "$BUILD_DIR"
+        export PKG_DEST="/var/aster/apm/$PKG/pkg"
+        mkdir -p "$BUILD_DIR" "$PKG_DEST"
 
         log "Baixando em $BUILD_DIR..."
         wget -P "$BUILD_DIR" "$DOWNLOAD_URL"
@@ -321,17 +312,15 @@ case "$ACTION" in
             elif echo "$BUILD_COMMAND" | grep -q "^make[[:space:]]"; then
                 MAKE_ARGS=$(echo "$BUILD_COMMAND" | sed 's/^make[[:space:]]*//')
                 build_make $MAKE_ARGS
-# --- para casos em que as funçoes nao resolvem
             else
-                # para comandos soltos no [Z]
-                eval "$BUILD_COMMAND"
-                PKG_DB="$DB_DIR/$PKG"
-                mkdir -p "$PKG_DB"
-                # precisamos rastrear o manifest
+                # para comandos soltos no [Z] (usam $PKG_DEST para staging)
+                eval "$BUILD_COMMAND" || error "Falha no comando customizado de build."
             fi
-# ---
 
-            # Executa [POST_INSTALL] (caso exista) após o [Z]
+            # Invoca o staging universal + geração de manifesto
+            commit_install "$PKG_DEST"
+
+            # Executa [POST_INSTALL] (caso exista) após o commit da instalação
             if [ -n "$POST_INSTALL_CMD" ]; then
                 log "Executando POST_INSTALL..."
                 cd "$BUILD_DIR"
