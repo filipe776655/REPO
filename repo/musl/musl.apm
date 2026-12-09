@@ -1,0 +1,9 @@
+[D] https://musl.libc.org/releases/musl-1.2.6.tar.gz
+[H] d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
+[P] CVE-2026-107891.musl.patch
+[P] CVE-2026-6042.musl.patch
+[V] 1.2.6
+[Z] make
+[POST_INSTALL] rm -f /usr/bin/ldd && ln -sv /lib/ld-musl-x86_64.so.1 /usr/bin/ldd
+
+# musl all have CVE-2026-40200, but i does not gonna put it because this CVE patch only affect 32 bits user, and my distro does not gonna have any support for 32 bits.
