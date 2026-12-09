@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# APM - Aster Package Manager (Source-based)
+# APM - Aster Package Manager
 #
 
 VERSION="0.1"
