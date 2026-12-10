@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# APM - Aster Package Manager
+# APM - Aster Package Manager (Source-based)
 #
 
 VERSION="0.1"
@@ -72,7 +72,7 @@ ACTION="$2"
 
 # funçoes
 ask_confirmation() {
-    printf "o seguinte pacote será instalado: %s\n" "$PKG"
+    printf "os seguintes pacotes serão instalados:%s\n" "$ORDERED_DEPS"
     printf "Deseja continuar? [y/n]: "
     read -r response
     case "$response" in
@@ -95,6 +95,57 @@ check_root() {
     if [ "$(id -u)" -ne 0 ]; then
         error "O APM precisa ser executado como root."
     fi
+}
+
+find_recipe() {
+    if [ -f "$REPO_DIR/$1/${1}.apm" ]; then
+        printf '%s\n' "$REPO_DIR/$1/${1}.apm"
+    elif [ -f "$1/${1}.apm" ]; then
+        printf '%s\n' "$(cd "$1" && pwd)/${1}.apm"
+    else
+        return 1
+    fi
+}
+
+parse_deps_tag() {
+    _tag="$1"
+    _file="$2"
+    grep "\[$_tag\]" "$_file" 2>/dev/null \
+        | sed "s/.*\[$_tag\][[:space:]]*//" \
+        | tr ',' ' ' \
+        | tr '\n' ' ' \
+        | tr -s ' ' \
+        | sed 's/^ //; s/ $//'
+}
+
+get_all_deps() {
+    _f=$(find_recipe "$1") || return 1
+    _r=$(parse_deps_tag "run" "$_f")
+    _b=$(parse_deps_tag "build" "$_f")
+    printf '%s %s\n' "$_r" "$_b"
+}
+
+# Resolução recursiva(usa $1 e $2 posicionais para manter escopo POSIX seguro)
+resolve_deps() {
+    case " $ORDERED_DEPS " in *" $1 "*) return 0 ;; esac
+
+    # Pula dependências que já estão instaladas (mantém o pacote principal se for atualização)
+    if [ "$1" != "$ROOT_PKG" ] && [ -d "$DB_DIR/$1" ]; then
+        return 0
+    fi
+
+    # Detecta dependência circular
+    case " $2 " in *" $1 "*)
+        error "Dependência circular detectada:$2 -> $1"
+    ;; esac
+
+    find_recipe "$1" >/dev/null || error "Receita de dependência '$1/${1}.apm' não encontrada em $REPO_DIR"
+
+    for _d in $(get_all_deps "$1"); do
+        resolve_deps "$_d" "$2 $1"
+    done
+
+    ORDERED_DEPS="$ORDERED_DEPS $1"
 }
 
 apply_patches() {
@@ -152,7 +203,7 @@ safe_install() {
     rm -f /tmp/.apm-files-$$
 }
 
-# gera manifesto a partir do staging e chama safe_install
+# FUNÇÃO CENTRALIZADA: Gera manifesto a partir do staging e instala atomicamente
 commit_install() {
     STAGING_DIR="$1"
     PKG_DB="$DB_DIR/$PKG"
@@ -201,7 +252,102 @@ build_make() {
     make -j$(nproc) || error "Compilação falhou."
 
     log "Instalando no diretório de staging..."
-    make DESTDIR="$PKG_DEST" install || error "Instalação no staging falhou."
+    make DESTDIR="$PKG_DEST" CONFIG_PREFIX="$PKG_DEST" install || error "Instalação no staging falhou."
+}
+
+# Instala um único pacote (chamado em subshell isolada para cada item da fila de deps)
+install_single() {
+    PKG="$1"
+    RECIPE_FILE=$(find_recipe "$PKG") || error "Receita '$PKG/${PKG}.apm' não encontrada."
+    RECIPE_DIR=$(dirname "$RECIPE_FILE")
+
+    EXPECTED_HASH=$(grep '\[H\]' "$RECIPE_FILE" | sed 's/.*\[H\][[:space:]]*//' | tr -d '[:space:]')
+    DOWNLOAD_URL=$(grep '\[D\]' "$RECIPE_FILE" | sed 's/.*\[D\][[:space:]]*//' | tr -d '[:space:]')
+    PKG_VERSION=$(grep '\[V\]' "$RECIPE_FILE" | sed 's/.*\[V\][[:space:]]*//' | tr -d '[:space:]')
+    BUILD_COMMAND=$(grep '\[Z\]' "$RECIPE_FILE" | sed 's/.*\[Z\][[:space:]]*//')
+    PRE_INSTALL_CMD=$(grep '\[PRE_INSTALL\]' "$RECIPE_FILE" | sed 's/.*\[PRE_INSTALL\][[:space:]]*//')
+    POST_INSTALL_CMD=$(grep '\[POST_INSTALL\]' "$RECIPE_FILE" | sed 's/.*\[POST_INSTALL\][[:space:]]*//')
+    RUN_DEPS=$(parse_deps_tag "run" "$RECIPE_FILE")
+
+    [ -z "$EXPECTED_HASH" ] && error "[H] faltando em $PKG."
+    [ -z "$DOWNLOAD_URL" ]  && error "[D] faltando em $PKG."
+    [ -z "$PKG_VERSION" ]   && error "[V] faltando em $PKG."
+    [ -z "$BUILD_COMMAND" ] && error "[Z] faltando em $PKG."
+
+    log "Iniciando processo para o pacote: $PKG-$PKG_VERSION"
+
+    # Captura de interrupções (Ctrl+C / SIGTERM) para não deixar lixo no disco
+    trap 'echo ""; cd / && rm -rf "/var/aster/apm/$PKG"; [ ! -f "$DB_DIR/$PKG/version" ] && rm -rf "$DB_DIR/$PKG"; rm -f /tmp/.apm-*-$$; error "Processo interrompido pelo usuário. Limpeza concluída."' INT TERM
+
+    # Setup da pasta de build e staging universal
+    BUILD_DIR="/var/aster/apm/$PKG/comp"
+    export PKG_DEST="/var/aster/apm/$PKG/pkg"
+    mkdir -p "$BUILD_DIR" "$PKG_DEST"
+
+    log "Baixando em $BUILD_DIR..."
+    wget -P "$BUILD_DIR" "$DOWNLOAD_URL"
+
+    FILENAME=$(basename "$DOWNLOAD_URL")
+    FILE_PATH="$BUILD_DIR/$FILENAME"
+    [ ! -f "$FILE_PATH" ] && error "Download falhou."
+
+    log "Verificando integridade..."
+    RECEIVED_HASH=$(sha256sum "$FILE_PATH" | awk '{print $1}')
+
+    if [ "$RECEIVED_HASH" = "$EXPECTED_HASH" ]; then
+        log "sha256 correct"
+        log "Extraindo"
+        tar -xf "$FILE_PATH" -C "$BUILD_DIR" --strip-components=1
+
+	setup_build_env
+
+        cd "$BUILD_DIR"
+        apply_patches
+
+        if [ -n "$PRE_INSTALL_CMD" ]; then
+            log "Executando PRE_INSTALL..."
+            eval "$PRE_INSTALL_CMD" || error "Falha na etapa de PRE_INSTALL."
+        fi
+
+        log "Configurando ambiente e compilando..."
+
+        if [ "$BUILD_COMMAND" = "cmake" ]; then
+            build_cmake
+        elif [ "$BUILD_COMMAND" = "make" ]; then
+            build_make
+        elif echo "$BUILD_COMMAND" | grep -q "^make[[:space:]]" && ! echo "$BUILD_COMMAND" | grep -q "&&"; then
+            MAKE_ARGS=$(echo "$BUILD_COMMAND" | sed 's/^make[[:space:]]*//')
+            build_make $MAKE_ARGS
+        else
+            eval "$BUILD_COMMAND" || error "Falha no comando customizado de build."
+        fi
+
+        commit_install "$PKG_DEST"
+
+        if [ -n "$POST_INSTALL_CMD" ]; then
+            log "Executando POST_INSTALL..."
+            cd "$BUILD_DIR"
+            eval "$POST_INSTALL_CMD" || error "Falha na etapa de POST_INSTALL."
+        fi
+
+        # Salva versão e dependências de runtime ([run]) no banco de dados
+        PKG_DB="$DB_DIR/$PKG"
+        mkdir -p "$PKG_DB"
+        echo "$PKG_VERSION" > "$PKG_DB/version"
+        if [ -n "$RUN_DEPS" ]; then
+            printf '%s\n' $RUN_DEPS > "$PKG_DB/depends"
+        else
+            rm -f "$PKG_DB/depends"
+        fi
+
+        log "Limpando arquivos temporários de compilação..."
+        cd / && rm -rf "/var/aster/apm/$PKG"
+
+        log "Instalação de $PKG-$PKG_VERSION concluída com sucesso!"
+    else
+        rm -f "$FILE_PATH"
+        error "Hash inválido! Esperado [$EXPECTED_HASH], recebido [$RECEIVED_HASH]. Arquivo deletado por segurança."
+    fi
 }
 
 # --- fim das funçoes
@@ -229,31 +375,11 @@ case "$ACTION" in
 
         check_root # checagem de root
 
-        # Procura a pasta do pacote primeiro no repositório central, depois na pasta atual
-        if [ -f "$REPO_DIR/$PKG/${PKG}.apm" ]; then
-            RECIPE_DIR="$REPO_DIR/$PKG"
-            RECIPE_FILE="$RECIPE_DIR/${PKG}.apm"
-        elif [ -f "$PKG/${PKG}.apm" ]; then
-            RECIPE_DIR="$(cd "$PKG" && pwd)"
-            RECIPE_FILE="$RECIPE_DIR/${PKG}.apm"
-        else
-            error "Receita '$PKG/${PKG}.apm' não encontrada em $REPO_DIR nem na pasta atual."
-        fi
-
-        # Extração unificada das tags
-        EXPECTED_HASH=$(grep '\[H\]' "$RECIPE_FILE" | sed 's/.*\[H\][[:space:]]*//' | tr -d '[:space:]')
-        DOWNLOAD_URL=$(grep '\[D\]' "$RECIPE_FILE" | sed 's/.*\[D\][[:space:]]*//' | tr -d '[:space:]')
+        RECIPE_FILE=$(find_recipe "$PKG") || error "Receita '$PKG/${PKG}.apm' não encontrada em $REPO_DIR nem na pasta atual."
         PKG_VERSION=$(grep '\[V\]' "$RECIPE_FILE" | sed 's/.*\[V\][[:space:]]*//' | tr -d '[:space:]')
-        BUILD_COMMAND=$(grep '\[Z\]' "$RECIPE_FILE" | sed 's/.*\[Z\][[:space:]]*//')
-        PRE_INSTALL_CMD=$(grep '\[PRE_INSTALL\]' "$RECIPE_FILE" | sed 's/.*\[PRE_INSTALL\][[:space:]]*//')
-        POST_INSTALL_CMD=$(grep '\[POST_INSTALL\]' "$RECIPE_FILE" | sed 's/.*\[POST_INSTALL\][[:space:]]*//')
+        [ -z "$PKG_VERSION" ] && error "[V] faltando."
 
-        [ -z "$EXPECTED_HASH" ] && error "[H] faltando."
-        [ -z "$DOWNLOAD_URL" ]  && error "[D] faltando."
-        [ -z "$PKG_VERSION" ]   && error "[V] faltando."
-        [ -z "$BUILD_COMMAND" ] && error "[Z] faltando."
-
-        # Checagem de pacote já instalado
+        # Checagem de pacote principal já instalado
         PKG_DB="$DB_DIR/$PKG"
         if [ -f "$PKG_DB/version" ]; then
             INSTALLED_VERSION=$(cat "$PKG_DB/version" | tr -d '[:space:]')
@@ -264,84 +390,17 @@ case "$ACTION" in
             fi
         fi
 
-        log "Iniciando processo para o pacote: $PKG-$PKG_VERSION"
+        # Resolve toda a árvore de dependências ([run] e [build])
+        ROOT_PKG="$PKG"
+        ORDERED_DEPS=""
+        resolve_deps "$PKG" ""
+
         ask_confirmation
 
-        # Captura de interrupções (Ctrl+C / SIGTERM) para não deixar lixo no disco
-        trap 'echo ""; cd / && rm -rf "/var/aster/apm/$PKG"; [ ! -f "$DB_DIR/$PKG/version" ] && rm -rf "$DB_DIR/$PKG"; rm -f /tmp/.apm-*-$$; error "Processo interrompido pelo usuário. Limpeza concluída."' INT TERM
-
-        # Setup da pasta de build e staging universal
-        BUILD_DIR="/var/aster/apm/$PKG/comp"
-        export PKG_DEST="/var/aster/apm/$PKG/pkg"
-        mkdir -p "$BUILD_DIR" "$PKG_DEST"
-
-        log "Baixando em $BUILD_DIR..."
-        wget -P "$BUILD_DIR" "$DOWNLOAD_URL"
-
-        FILENAME=$(basename "$DOWNLOAD_URL")
-        FILE_PATH="$BUILD_DIR/$FILENAME"
-        [ ! -f "$FILE_PATH" ] && error "Download falhou."
-
-        log "Verificando integridade..."
-        RECEIVED_HASH=$(sha256sum "$FILE_PATH" | awk '{print $1}')
-
-        if [ "$RECEIVED_HASH" = "$EXPECTED_HASH" ]; then
-            log "sha256 correct"
-            log "Extraindo"
-            tar -xf "$FILE_PATH" -C "$BUILD_DIR" --strip-components=1
-
-            # Aplica patches [P] (se existirem) dentro do diretório extraído antes do build
-            cd "$BUILD_DIR"
-            apply_patches
-
-            # Executa [PRE_INSTALL] (se existir)
-            if [ -n "$PRE_INSTALL_CMD" ]; then
-                log "Executando PRE_INSTALL..."
-                eval "$PRE_INSTALL_CMD" || error "Falha na etapa de PRE_INSTALL."
-            fi
-
-            # --- IMPORTANTE --- parte que realmente faz o compile ---
-
-            log "Configurando ambiente e compilando..."
-            setup_build_env
-
-            if [ "$BUILD_COMMAND" = "cmake" ]; then
-                build_cmake
-            elif [ "$BUILD_COMMAND" = "make" ]; then
-                build_make
-            elif echo "$BUILD_COMMAND" | grep -q "^make[[:space:]]" && ! echo "$BUILD_COMMAND" | grep -q "&&"; then
-                MAKE_ARGS=$(echo "$BUILD_COMMAND" | sed 's/^make[[:space:]]*//')
-                build_make $MAKE_ARGS
-            else
-                # para comandos soltos no [Z] (usam $PKG_DEST para staging)
-                eval "$BUILD_COMMAND" || error "Falha no comando customizado de build."
-            fi
-
-            # Invoca o staging universal + geração de manifesto
-            commit_install "$PKG_DEST"
-
-            # Executa [POST_INSTALL] (caso exista) após o commit da instalação
-            if [ -n "$POST_INSTALL_CMD" ]; then
-                log "Executando POST_INSTALL..."
-                cd "$BUILD_DIR"
-                eval "$POST_INSTALL_CMD" || error "Falha na etapa de POST_INSTALL."
-            fi
-
-            # Salva a versão no banco de dados
-            PKG_DB="$DB_DIR/$PKG"
-            mkdir -p "$PKG_DB"
-            echo "$PKG_VERSION" > "$PKG_DB/version"
-
-            # --- LIMPEZA DE DISCO PÓS-BUILD ---
-            log "Limpando arquivos temporários de compilação..."
-            cd / && rm -rf "/var/aster/apm/$PKG"
-
-            log "Instalação de $PKG-$PKG_VERSION concluída com sucesso!"
-
-        else
-            rm -f "$FILE_PATH"
-            error "Hash inválido! Esperado [$EXPECTED_HASH], recebido [$RECEIVED_HASH]. Arquivo deletado por segurança."
-        fi
+        # Compila e instala cada pacote da fila em subshell isolada
+        for item in $ORDERED_DEPS; do
+            ( install_single "$item" ) || exit 1
+        done
         ;;
 
     -r|--remove)
@@ -352,6 +411,19 @@ case "$ACTION" in
 
         if [ ! -d "$PKG_DB" ]; then
             error "Pacote '$PKG' não parece estar instalado (registro em $PKG_DB não encontrado)."
+        fi
+
+        # Checagem estilo KISS (pkg_removable): impede remover se outro pacote precisar dele em [run]
+        DEPENDENTS=""
+        for dep_file in "$DB_DIR"/*/depends; do
+            [ -f "$dep_file" ] || continue
+            if grep -qxF "$PKG" "$dep_file"; then
+                other_pkg=$(basename "$(dirname "$dep_file")")
+                [ "$other_pkg" != "$PKG" ] && DEPENDENTS="$DEPENDENTS $other_pkg"
+            fi
+        done
+        if [ -n "$DEPENDENTS" ]; then
+            error "Não é possível remover '$PKG'. Os seguintes pacotes dependem dele:$DEPENDENTS"
         fi
 
         MANIFEST_FILE="$PKG_DB/manifest"
