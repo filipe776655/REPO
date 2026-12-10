@@ -2,7 +2,7 @@
 [H] 34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
 [V] 1.38.0
 [PRE_INSTALL] cp "$RECIPE_DIR/BUSYBOX_CONF" .config && echo "exit 0" > scripts/gcc-version.sh && sed -i 's/gcc/clang/g' scripts/Makefile.host Makefile
-[Z] make -j$(nproc) CC=clang HOSTCC=clang && make CONFIG_PREFIX="$PKG_DEST" CC=clang HOSTCC=clang install
+[Z] make -j$(nproc) CC=$CC HOSTCC=$CC && make CONFIG_PREFIX="$PKG_DEST" CC=$CC HOSTCC=$CC install
 [POST_INSTALL] for f in /bin/* /sbin/* /usr/bin/* /usr/sbin/*; do if [ -L "$f" ]; then case "$(readlink "$f")" in *busybox.nosuid*|*busybox.suid*) rm -f "$f" ;; esac; fi; done; rm -f /bin/busybox.nosuid /bin/busybox.suid || true
 # we use PRE_INSTALL as i way to apply the config to busybox, and to "patch" busybox so it can compile without gcc
 # the POST_INSTALL is needed because busybox.nosuid is a old busybox of the yocto, so without POST_INSTALL some old things like sha1sum still continued working.
