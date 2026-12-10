@@ -1,0 +1,10 @@
+[D] https://github.com/openssl/openssl/releases/download/openssl-3.4.1/openssl-3.4.1.tar.gz
+[H] 002a2d6b30b58bf4bea46c43bdd96365aaf8daa6c428782aa4feee06da197df3
+[V] 3.4.1
+[PRE_INSTALL] ./config CC=$CC --prefix=/usr --openssldir=/etc/ssl shared zlib no-docs
+[Z] make
+
+[build] perl
+# openssl does have dep on zlib, but perl have dep on zlib too so perl will pull zlib anayway
+# ---
+# the no-docs arg on the openssl is because the doc generation on openssl take almost the same time to compile it which is CRAZY.
