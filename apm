@@ -163,10 +163,21 @@ apply_patches() {
         fi
 
         log "Aplicando patch: $PATCH_FILE"
-        patch -p1 < "$PATCH_PATH" || {
+        if patch --dry-run -t -p1 < "$PATCH_PATH" >/dev/null 2>&1; then
+            patch -t -p1 < "$PATCH_PATH" || {
+                rm -f /tmp/.apm-patches-$$
+                error "Falha ao aplicar o patch (-p1): $PATCH_FILE"
+            }
+        elif patch --dry-run -t -p0 < "$PATCH_PATH" >/dev/null 2>&1; then
+            log "tentando -p0: $PATCH_FILE"
+            patch -t -p0 < "$PATCH_PATH" || {
+                rm -f /tmp/.apm-patches-$$
+                error "Falha ao aplicar o patch (-p0): $PATCH_FILE"
+            }
+        else
             rm -f /tmp/.apm-patches-$$
-            error "Falha ao aplicar o patch: $PATCH_FILE"
-        }
+            error "Falha ao aplicar o patch (nem -p1 nem -p0 funcionaram): $PATCH_FILE"
+        fi
     done < /tmp/.apm-patches-$$
 
     rm -f /tmp/.apm-patches-$$
