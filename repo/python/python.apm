@@ -1,0 +1,4 @@
+[D] https://www.python.org/ftp/python/3.16.0/Python-3.16.0a2.tar.xz
+[H] 5fb6a0b8b7a70af2ee1386edcfb832e9636a5331b2bf0376a06cac33c43aa0d0
+[V] 3.16.0a2
+[Z] make --enable-shared --with-system-expat --without-static-libpython --with-ensurepip=yes
