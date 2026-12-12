@@ -1,0 +1,7 @@
+[D] https://curl.se/download/curl-8.24.0.tar.xz
+[H] fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
+[V] 8.24.0
+[Z] make --without-libpsl --with-openssl --disable-static --enable-threaded-resolver
+
+[run] zlib
+[build] openssl
