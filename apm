@@ -250,9 +250,25 @@ build_cmake() {
 build_make() {
     log "Build via GNU Autotools/Make detectado."
 
+    PKG_DEST="/var/aster/apm/$PKG/pkg"
+    mkdir -p "$PKG_DEST"
+
+    # Separa argumentos do configure
+    CONF_ARGS=""
+    # Separa argumentos do make
+    MAKE_EXTRA_ARGS=""
+
+    for arg in "$@"; do
+        case "$arg" in
+            --*) CONF_ARGS="$CONF_ARGS $arg" ;;
+            *=*) MAKE_EXTRA_ARGS="$MAKE_EXTRA_ARGS $arg" ;;
+            *)   CONF_ARGS="$CONF_ARGS $arg" ;;
+        esac
+    done
+
     if [ -f "./configure" ]; then
         log "Executando ./configure..."
-        ./configure --prefix=/usr "$@" || error "Falha na etapa de ./configure."
+        ./configure --prefix=/usr $CONF_ARGS || error "Falha na etapa de ./configure."
     fi
 
     if [ ! -f "Makefile" ] && [ ! -f "makefile" ]; then
@@ -260,10 +276,20 @@ build_make() {
     fi
 
     log "Compilando projeto..."
-    make -j$(nproc) || error "Compilação falhou."
+    make $MAKE_EXTRA_ARGS -j$(nproc) || error "Compilação falhou."
 
     log "Instalando no diretório de staging..."
-    make DESTDIR="$PKG_DEST" CONFIG_PREFIX="$PKG_DEST" install || error "Instalação no staging falhou."
+    make DESTDIR="$PKG_DEST" $MAKE_EXTRA_ARGS install || error "Instalação no staging falhou."
+
+    log "Gerando manifesto..."
+    PKG_DB="$DB_DIR/$PKG"
+    mkdir -p "$PKG_DB"
+
+    cd "$PKG_DEST"
+    find . -type f -o -type l | sed 's/^\.//' > "$PKG_DB/manifest"
+
+    log "Instalando arquivos no sistema de forma segura..."
+    safe_install "$PKG_DEST"
 }
 
 # Instala um único pacote (chamado em subshell isolada para cada item da fila de deps)
