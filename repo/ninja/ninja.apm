@@ -1,0 +1,4 @@
+[D] https://github.com/ninja-build/ninja/archive/refs/tags/v1.13.2.tar.gz
+[H] 974d6b2f4eeefa25625d34da3cb36bdcebe7fbce40f4c16ac0835fd1c0cbae17
+[V] 1.13.2
+[Z] cmake -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && cmake --build build -j$(nproc) && DESTDIR="$PKG_DEST" cmake --build build --target install
