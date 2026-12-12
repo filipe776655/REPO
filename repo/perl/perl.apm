@@ -1,7 +1,7 @@
 [D] https://www.cpan.org/src/5.0/perl-5.44.0.tar.xz
 [H] 505cf43912e9480495c344c70260452e32aa2a73c546a026b3f100053b23ce91
 [V] 5.44
-[PRE_INSTALL] mkdir -p .tmpbin && cp "$RECIPE_DIR/comm.sh" .tmpbin/comm && chmod +x .tmpbin/comm && PATH="$PWD/.tmpbin:$PATH" BUILD_ZLIB=False sh Configure -des -D prefix=/usr -D vendorprefix=/usr -D useshrplib -D usethreads -D cc=clang -D ld=clang
+[PRE_INSTALL] mkdir -p .tmpbin && cp "$RECIPE_DIR/comm.sh" .tmpbin/comm && chmod +x .tmpbin/comm && PATH="$PWD/.tmpbin:$PATH" BUILD_ZLIB=False sh Configure -des -D prefix=/usr -D vendorprefix=/usr -D useshrplib -D usethreads -D cc=clang -D ld=$CC
 [Z] make
 [POST_INSTALL] rm -f /*.0
 
