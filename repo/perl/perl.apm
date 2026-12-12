@@ -3,6 +3,6 @@
 [V] 5.44
 [PRE_INSTALL] mkdir -p .tmpbin && cp "$RECIPE_DIR/comm.sh" .tmpbin/comm && chmod +x .tmpbin/comm && PATH="$PWD/.tmpbin:$PATH" BUILD_ZLIB=False sh Configure -des -D prefix=/usr -D vendorprefix=/usr -D useshrplib -D usethreads -D cc=clang -D ld=clang
 [Z] make
+[POST_INSTALL] rm -f /*.0
 
 [run] zlib
-# TODO, make it not destrory, /
