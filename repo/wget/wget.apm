@@ -3,3 +3,7 @@
 [V] 1.25.0
 [PRE_INSTALL] sed -i 's/doc//g' Makefile.in && sed -i '/SSLv3_client_method/c\          meth = TLS_client_method ();' src/openssl.c
 [Z] make --with-ssl=openssl --disable-nls --disable-ntlm --disable-opie --disable-digest --disable-ipv6
+
+[run] zlib
+[run] openssl
+[run] pcre2
