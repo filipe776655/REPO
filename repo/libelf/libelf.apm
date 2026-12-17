@@ -1,0 +1,6 @@
+[D] https://github.com/arachsys/libelf/archive/refs/tags/v0.193.tar.gz
+[H] 6253395679c2bb2156d926b3d8b7e3b2bbeb40a56d2bea29e1c73e40ed9de4ba
+[V] 0.193
+[Z] make
+
+[build] zstd
