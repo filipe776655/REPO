@@ -264,7 +264,7 @@ build_make() {
         ./configure --prefix=/usr $CONF_ARGS || error "Falha na etapa de ./configure."
     fi
 
-    if [ ! -f "Makefile" ] && [ ! -f "makefile" ]; then
+    if [ ! -f "Makefile" ] && [ ! -f "makefile" ] && [ ! -f "GNUmakefile" ]; then
         error "Nenhum Makefile ou script ./configure encontrado no pacote."
     fi
 
