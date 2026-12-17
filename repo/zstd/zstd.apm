@@ -1,0 +1,5 @@
+[D] https://fossies.org/linux/misc/zstd-1.6.0.tar.gz
+[H] 289bb207935e5b4f241239f9832e665fa6b9636c3f87f479e125371e13842b8e
+[V] 1.6.0
+[Z] make prefix=/usr && make prefix="$PKG_DEST/usr" install
+
