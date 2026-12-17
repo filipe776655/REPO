@@ -1,0 +1,10 @@
+[D] https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/llvm-project-23.1.8.src.tar.xz
+[H] 3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433
+[V] 23.1.8
+[Z] cmake -G Ninja -B build -S llvm -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_PROJECTS="clang;lld" -DLLVM_TARGETS_TO_BUILD="X86" -DLLVM_LINK_LLVM_DYLIB=ON -DCLANG_LINK_CLANG_DYLIB=ON -DLLVM_INCLUDE_TESTS=OFF -DCLANG_DEFAULT_CXX_STDLIB=libc++ -DCLANG_DEFAULT_LINKER=lld && cmake --build build && DESTDIR="$PKG_DEST" cmake --build build --target install
+[POST_INSTALL] ln -sf /usr/lib/x86_64-poky-linux-musl/16.2.0/* /usr/lib/ 2>/dev/null || true; mkdir -p /usr/lib/clang/23/lib/linux && ln -sf /usr/lib/clang/*/lib/linux/* /usr/lib/clang/23/lib/linux/ 2>/dev/null || true; echo "--target=x86_64-unknown-linux-musl" > /usr/bin/clang.cfg; echo "--target=x86_64-unknown-linux-musl" > /usr/bin/clang++.cfg; echo "-stdlib=libc++" >> /usr/bin/clang++.cfg
+
+[run] zlib
+[build] cmake
+[build] ninja
+[build] python
