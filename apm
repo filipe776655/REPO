@@ -473,6 +473,6 @@ case "$ACTION" in
         ;;
 
     *)
-        error "Conhecido desconhecido: $ACTION"
+        error "Comando desconhecido: $ACTION"
         ;;
 esac
