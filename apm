@@ -72,7 +72,7 @@ ACTION="$2"
 
 # funçoes
 ask_confirmation() {
-    printf "os seguintes pacotes serão instalados:%s\n" "$ORDERED_DEPS"
+    printf "o seguinte pacote será instalado:%s\n" "$ORDERED_DEPS"
     printf "Deseja continuar? [y/n]: "
     read -r response
     case "$response" in
@@ -125,7 +125,7 @@ get_all_deps() {
     printf '%s %s\n' "$_r" "$_b"
 }
 
-# Resolução recursiva(usa $1 e $2 posicionais para manter escopo POSIX seguro)
+# Resolução recursiva (usa $1 e $2 posicionais para manter escopo POSIX seguro)
 resolve_deps() {
     case " $ORDERED_DEPS " in *" $1 "*) return 0 ;; esac
 
@@ -163,20 +163,16 @@ apply_patches() {
         fi
 
         log "Aplicando patch: $PATCH_FILE"
-        if patch --dry-run -t -p1 < "$PATCH_PATH" >/dev/null 2>&1; then
-            patch -t -p1 < "$PATCH_PATH" || {
-                rm -f /tmp/.apm-patches-$$
-                error "Falha ao aplicar o patch (-p1): $PATCH_FILE"
-            }
-        elif patch --dry-run -t -p0 < "$PATCH_PATH" >/dev/null 2>&1; then
-            log "tentando -p0: $PATCH_FILE"
-            patch -t -p0 < "$PATCH_PATH" || {
-                rm -f /tmp/.apm-patches-$$
-                error "Falha ao aplicar o patch (-p0): $PATCH_FILE"
-            }
+        
+        # Tenta aplicar -p1 (padrão da maioria dos patches)
+        if patch -p1 < "$PATCH_PATH" >/dev/null 2>&1; then
+            log "Aplicado com sucesso (-p1)"
+        # Se -p1 falhar, tenta -p0
+        elif patch -p0 < "$PATCH_PATH" >/dev/null 2>&1; then
+            log "Aplicado com sucesso (-p0)"
         else
             rm -f /tmp/.apm-patches-$$
-            error "Falha ao aplicar o patch (nem -p1 nem -p0 funcionaram): $PATCH_FILE"
+            error "Falha ao aplicar patch: $PATCH_FILE (nem -p1 nem -p0 funcionaram)"
         fi
     done < /tmp/.apm-patches-$$
 
@@ -227,7 +223,7 @@ commit_install() {
     [ ! -s "$PKG_DB/manifest" ] && error "Nenhum arquivo foi encontrado no diretório de staging ($STAGING_DIR)."
 
     log "Instalando arquivos no sistema de forma segura..."
-    safe_install "$STAGING_DIR"
+    safe_install "$PKG_DEST"
 }
 
 # CMAKE
@@ -249,9 +245,6 @@ build_cmake() {
 # GNU/MAKE
 build_make() {
     log "Build via GNU Autotools/Make detectado."
-
-    PKG_DEST="/var/aster/apm/$PKG/pkg"
-    mkdir -p "$PKG_DEST"
 
     # Separa argumentos do configure
     CONF_ARGS=""
@@ -280,16 +273,6 @@ build_make() {
 
     log "Instalando no diretório de staging..."
     make DESTDIR="$PKG_DEST" $MAKE_EXTRA_ARGS install || error "Instalação no staging falhou."
-
-    log "Gerando manifesto..."
-    PKG_DB="$DB_DIR/$PKG"
-    mkdir -p "$PKG_DB"
-
-    cd "$PKG_DEST"
-    find . -type f -o -type l | sed 's/^\.//' > "$PKG_DB/manifest"
-
-    log "Instalando arquivos no sistema de forma segura..."
-    safe_install "$PKG_DEST"
 }
 
 # Instala um único pacote (chamado em subshell isolada para cada item da fila de deps)
@@ -336,7 +319,8 @@ install_single() {
         log "Extraindo"
         tar -xf "$FILE_PATH" -C "$BUILD_DIR" --strip-components=1
 
-	setup_build_env
+        # Configura o ambiente de build (CC=clang, etc.) ANTES de rodar patches ou pré-instalação
+        setup_build_env
 
         cd "$BUILD_DIR"
         apply_patches
@@ -489,6 +473,6 @@ case "$ACTION" in
         ;;
 
     *)
-        error "Comando desconhecido: $ACTION"
+        error "Conhecido desconhecido: $ACTION"
         ;;
 esac
