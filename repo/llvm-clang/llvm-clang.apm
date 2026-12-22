@@ -5,6 +5,5 @@
 [POST_INSTALL] ln -sf /usr/lib/x86_64-poky-linux-musl/16.2.0/* /usr/lib/ 2>/dev/null || true; mkdir -p /usr/lib/clang/23/lib/linux && ln -sf /usr/lib/clang/*/lib/linux/* /usr/lib/clang/23/lib/linux/ 2>/dev/null || true; echo "--target=x86_64-unknown-linux-musl" > /usr/bin/clang.cfg; echo "--target=x86_64-unknown-linux-musl" > /usr/bin/clang++.cfg; echo "-stdlib=libc++" >> /usr/bin/clang++.cfg
 
 [run] zlib
-[build] cmake
 [build] ninja
 [build] python
