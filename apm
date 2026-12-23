@@ -192,6 +192,22 @@ commit_install() {
     PKG_DB="$DB_DIR/$PKG"
     mkdir -p "$PKG_DB"
 
+    # no man pages
+    rm -rf \
+        "$STAGING_DIR/usr/share/man" \
+        "$STAGING_DIR/usr/man" \
+        "$STAGING_DIR/usr/share/doc" \
+        "$STAGING_DIR/usr/doc" \
+        "$STAGING_DIR/usr/share/info" \
+        "$STAGING_DIR/usr/info" \
+        "$STAGING_DIR/usr/share/gtk-doc" \
+        "$STAGING_DIR/usr/share/help" \
+        "$STAGING_DIR/usr/local/share/man" \
+        "$STAGING_DIR/usr/local/share/doc" \
+        "$STAGING_DIR/usr/local/share/info"
+
+# I DONT WANT MAN PAGES ON ASTER LINUX so any man-page will be removed.
+
     # Guarda o manifesto anterior (se for atualização) para limpar órfãos depois
     OLD_MAN="/tmp/.apm-old-man-$$"
     if [ -f "$PKG_DB/manifest" ]; then
