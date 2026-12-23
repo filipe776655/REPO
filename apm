@@ -29,7 +29,7 @@ print_help() {
     echo "  -u          Atualiza um pacote ou todos os pacotes instalados"
     echo "  -l          Lista ou busca pacotes instalados"
     echo "  -s          Lista ou busca pacotes no repositório"
-    echo "  -v          Mostra a versão do pacote na receita"
+    echo "  -v          Mostra a versão do pacote"
 }
 
 list_repo() {
