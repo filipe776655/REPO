@@ -1,6 +1,6 @@
-[D] https://www.python.org/ftp/python/3.16.0/Python-3.16.0a2.tar.xz
-[H] 5fb6a0b8b7a70af2ee1386edcfb832e9636a5331b2bf0376a06cac33c43aa0d0
-[V] 3.16.0a2
+[D] https://www.python.org/ftp/python/3.16.0/Python-3.16.0a3.tar.xz
+[H] 304f84f98efadb6ee5766bae648d64dff1779e5358de892d8b8720155066a8c1
+[V] 3.16.0a3
 [Z] make --enable-shared --with-system-expat --without-static-libpython --with-ensurepip=yes
 
 [run] zlib
