@@ -3,8 +3,6 @@
 # APM - Aster Package Manager (Source-based)
 #
 
-VERSION="0.1"
-ARCH="x86_64"
 DB_DIR="/var/aster/installed"
 REPO_DIR="/var/aster/repo"
 
@@ -28,9 +26,10 @@ print_help() {
     echo "Opções:"
     echo "  -i          Baixa, compila e instala o pacote"
     echo "  -r          Remove o pacote"
+    echo "  -u          Atualiza um pacote ou todos os pacotes instalados"
     echo "  -l          Lista ou busca pacotes instalados"
     echo "  -s          Lista ou busca pacotes no repositório"
-    echo "  -v          Mostra a versão do package manager"
+    echo "  -v          Mostra a versão do pacote na receita"
 }
 
 list_repo() {
@@ -39,40 +38,9 @@ list_repo() {
     done
 }
 
-# Validação básica de argumentos
-if [ $# -eq 0 ]; then
-    print_help
-    exit 0
-fi
-
-# Parsing de comandos globais
-case "$1" in
-    -v|--version)
-        echo "Aster package manager v$VERSION ($ARCH)"
-        exit 0
-        ;;
-    -h|--help)
-        print_help
-        exit 0
-        ;;
-    -l|--list)
-        [ ! -d "$DB_DIR" ] && error "Nenhum pacote instalado ainda ($DB_DIR não existe)."
-        ls -1 "$DB_DIR"
-        exit 0
-        ;;
-    -s|--search)
-        [ ! -d "$REPO_DIR" ] && error "Repositório $REPO_DIR não encontrado."
-        list_repo
-        exit 0
-        ;;
-esac
-
-PKG="$1"
-ACTION="$2"
-
 # funçoes
 ask_confirmation() {
-    printf "o seguinte pacote será instalado:%s\n" "$ORDERED_DEPS"
+    printf "os seguintes pacotes serão instalados:%s\n" "$ORDERED_DEPS"
     printf "Deseja continuar? [y/n]: "
     read -r response
     case "$response" in
@@ -126,10 +94,15 @@ get_all_deps() {
 resolve_deps() {
     case " $ORDERED_DEPS " in *" $1 "*) return 0 ;; esac
 
-    # Pula dependências que já estão instaladas (mantém o pacote principal se for atualização)
-    if [ "$1" != "$ROOT_PKG" ] && [ -d "$DB_DIR/$1" ]; then
-        return 0
-    fi
+    # Pula dependências já instaladas, exceto se forem o alvo ou estiverem em $OUTDATED
+    case " $OUTDATED " in
+        *" $1 "*) ;;
+        *)
+            if [ "$1" != "$ROOT_PKG" ] && [ -d "$DB_DIR/$1" ]; then
+                return 0
+            fi
+            ;;
+    esac
 
     # Detecta dependência circular
     case " $2 " in *" $1 "*)
@@ -160,16 +133,22 @@ apply_patches() {
         fi
 
         log "Aplicando patch: $PATCH_FILE"
-        
-        # Tenta aplicar -p1 (padrão da maioria dos patches)
         if patch -p1 < "$PATCH_PATH" >/dev/null 2>&1; then
             log "Aplicado com sucesso (-p1)"
-        # Se -p1 falhar, tenta -p0
-        elif patch -p0 < "$PATCH_PATH" >/dev/null 2>&1; then
-            log "Aplicado com sucesso (-p0)"
         else
-            rm -f /tmp/.apm-patches-$$
-            error "Falha ao aplicar patch: $PATCH_FILE (nem -p1 nem -p0 funcionaram)"
+            # Limpa comp/, re-extrai o tarball seguro e tenta -p0
+            cd /
+            rm -rf "$BUILD_DIR"
+            mkdir -p "$BUILD_DIR"
+            tar -xf "$FILE_PATH" -C "$BUILD_DIR" --strip-components=1
+            cd "$BUILD_DIR"
+
+            if patch -p0 < "$PATCH_PATH" >/dev/null 2>&1; then
+                log "Aplicado com sucesso (-p0)"
+            else
+                rm -f /tmp/.apm-patches-$$
+                error "Falha ao aplicar o patch (nem -p1 nem -p0 funcionaram): $PATCH_FILE"
+            fi
         fi
     done < /tmp/.apm-patches-$$
 
@@ -207,20 +186,43 @@ safe_install() {
     rm -f /tmp/.apm-files-$$
 }
 
-# FUNÇÃO CENTRALIZADA: Gera manifesto a partir do staging e instala atomicamente
+# FUNÇÃO CENTRALIZADA: Gera manifesto a partir do staging, instala atomicamente e limpa órfãos
 commit_install() {
     STAGING_DIR="$1"
     PKG_DB="$DB_DIR/$PKG"
     mkdir -p "$PKG_DB"
 
+    # Guarda o manifesto anterior (se for atualização) para limpar órfãos depois
+    OLD_MAN="/tmp/.apm-old-man-$$"
+    if [ -f "$PKG_DB/manifest" ]; then
+        cp -f "$PKG_DB/manifest" "$OLD_MAN"
+    else
+        rm -f "$OLD_MAN"
+    fi
+
     log "Gerando manifesto dos arquivos instalados..."
     cd "$STAGING_DIR"
     find . -type f -o -type l | sed 's/^\.//' > "$PKG_DB/manifest"
 
-    [ ! -s "$PKG_DB/manifest" ] && error "Nenhum arquivo foi encontrado no diretório de staging ($STAGING_DIR)."
+    if [ ! -s "$PKG_DB/manifest" ]; then
+        [ -f "$OLD_MAN" ] && mv -f "$OLD_MAN" "$PKG_DB/manifest"
+        error "Nenhum arquivo foi encontrado no diretório de staging ($STAGING_DIR)."
+    fi
 
     log "Instalando arquivos no sistema de forma segura..."
-    safe_install "$PKG_DEST"
+    safe_install "$STAGING_DIR"
+
+    # Remove apenas arquivos que existiam na versão antiga e sumiram na nova
+    if [ -f "$OLD_MAN" ]; then
+        grep -vFxf "$PKG_DB/manifest" "$OLD_MAN" > /tmp/.apm-diff-$$ || true
+        while IFS= read -r old_file; do
+            [ -n "$old_file" ] || continue
+            if [ -f "$old_file" ] || [ -h "$old_file" ]; then
+                rm -f "$old_file"
+            fi
+        done < /tmp/.apm-diff-$$
+        rm -f "$OLD_MAN" /tmp/.apm-diff-$$
+    fi
 }
 
 # CMAKE
@@ -269,7 +271,7 @@ build_make() {
     make $MAKE_EXTRA_ARGS -j$(nproc) || error "Compilação falhou."
 
     log "Instalando no diretório de staging..."
-    make DESTDIR="$PKG_DEST" $MAKE_EXTRA_ARGS install || error "Instalação no staging falhou."
+    make DESTDIR="$PKG_DEST" CONFIG_PREFIX="$PKG_DEST" $MAKE_EXTRA_ARGS install || error "Instalação no staging falhou."
 }
 
 # Instala um único pacote (chamado em subshell isolada para cada item da fila de deps)
@@ -296,16 +298,17 @@ install_single() {
     # Captura de interrupções (Ctrl+C / SIGTERM) para não deixar lixo no disco
     trap 'echo ""; cd / && rm -rf "/var/aster/apm/$PKG"; [ ! -f "$DB_DIR/$PKG/version" ] && rm -rf "$DB_DIR/$PKG"; rm -f /tmp/.apm-*-$$; error "Processo interrompido pelo usuário. Limpeza concluída."' INT TERM
 
-    # Setup da pasta de build e staging universal
-    BUILD_DIR="/var/aster/apm/$PKG/comp"
-    export PKG_DEST="/var/aster/apm/$PKG/pkg"
+    # Setup da pasta raiz do pacote, build e staging universal
+    PKG_ROOT="/var/aster/apm/$PKG"
+    BUILD_DIR="$PKG_ROOT/comp"
+    export PKG_DEST="$PKG_ROOT/pkg"
     mkdir -p "$BUILD_DIR" "$PKG_DEST"
 
-    log "Baixando em $BUILD_DIR..."
-    wget -P "$BUILD_DIR" "$DOWNLOAD_URL"
+    log "Baixando em $PKG_ROOT..."
+    wget -P "$PKG_ROOT" "$DOWNLOAD_URL"
 
     FILENAME=$(basename "$DOWNLOAD_URL")
-    FILE_PATH="$BUILD_DIR/$FILENAME"
+    FILE_PATH="$PKG_ROOT/$FILENAME"
     [ ! -f "$FILE_PATH" ] && error "Download falhou."
 
     log "Verificando integridade..."
@@ -316,7 +319,6 @@ install_single() {
         log "Extraindo"
         tar -xf "$FILE_PATH" -C "$BUILD_DIR" --strip-components=1
 
-        # Configura o ambiente de build (CC=clang, etc.) ANTES de rodar patches ou pré-instalação
         setup_build_env
 
         cd "$BUILD_DIR"
@@ -359,22 +361,95 @@ install_single() {
         fi
 
         log "Limpando arquivos temporários de compilação..."
-        cd / && rm -rf "/var/aster/apm/$PKG"
+        cd / && rm -rf "$PKG_ROOT"
 
         log "Instalação de $PKG-$PKG_VERSION concluída com sucesso!"
     else
         rm -f "$FILE_PATH"
-        error "Hash inválido! Esperado [$EXPECTED_HASH], recebido [$RECEIVED_HASH]. Arquivo deletado por segurança."
+        error "Hash inválido! Esperado [$RECEIVED_HASH], recebido [$EXPECTED_HASH]. Arquivo deletado por segurança."
     fi
 }
 
 # --- fim das funçoes
 
+# Validação básica de argumentos
+if [ $# -eq 0 ]; then
+    print_help
+    exit 0
+fi
+
+# Parsing de comandos globais
+case "$1" in
+    -h|--help)
+        print_help
+        exit 0
+        ;;
+    -l|--list)
+        [ ! -d "$DB_DIR" ] && error "Nenhum pacote instalado ainda ($DB_DIR não existe)."
+        ls -1 "$DB_DIR"
+        exit 0
+        ;;
+    -s|--search)
+        [ ! -d "$REPO_DIR" ] && error "Repositório $REPO_DIR não encontrado."
+        list_repo
+        exit 0
+        ;;
+    -u|--update)
+        check_root
+        [ ! -d "$DB_DIR" ] && error "Nenhum pacote instalado ainda ($DB_DIR não existe)."
+
+        OUTDATED=""
+        for pkg_dir in "$DB_DIR"/*/; do
+            [ -d "$pkg_dir" ] || continue
+            _p=$(basename "$pkg_dir")
+            [ -f "$pkg_dir/version" ] || continue
+            _rec=$(find_recipe "$_p") || { log "Receita de '$_p' não encontrada, pulando."; continue; }
+
+            _inst_ver=$(tr -d '[:space:]' < "$pkg_dir/version")
+            _repo_ver=$(grep '\[V\]' "$_rec" | sed 's/.*\[V\][[:space:]]*//' | tr -d '[:space:]')
+            [ -z "$_repo_ver" ] && continue
+
+            if [ "$_inst_ver" != "$_repo_ver" ]; then
+                printf '  %s: %s -> %s\n' "$_p" "$_inst_ver" "$_repo_ver"
+                OUTDATED="$OUTDATED $_p"
+            fi
+        done
+
+        if [ -z "$OUTDATED" ]; then
+            log "Todos os pacotes estão atualizados."
+            exit 0
+        fi
+
+        ORDERED_DEPS=""
+        for _p in $OUTDATED; do
+            ROOT_PKG="$_p"
+            resolve_deps "$_p" ""
+        done
+
+        ask_confirmation
+
+        for item in $ORDERED_DEPS; do
+            ( install_single "$item" ) || exit 1
+        done
+        exit 0
+        ;;
+esac
+
+PKG="$1"
+ACTION="$2"
+
 if [ -z "$ACTION" ]; then
-    error "Ação inválida. Use 'apm <pacote> -i', '-r', '-l' ou '-s'."
+    error "Ação inválida. Use 'apm <pacote> -i', '-r', '-u', '-l', '-s' ou '-v'."
 fi
 
 case "$ACTION" in
+    -v|--version)
+        RECIPE_FILE=$(find_recipe "$PKG") || error "Receita '$PKG/${PKG}.apm' não encontrada em $REPO_DIR nem na pasta atual."
+        PKG_VERSION=$(grep '\[V\]' "$RECIPE_FILE" | sed 's/.*\[V\][[:space:]]*//' | tr -d '[:space:]')
+        [ -z "$PKG_VERSION" ] && error "[V] faltando em $PKG."
+        printf '%s-%s\n' "$PKG" "$PKG_VERSION"
+        ;;
+
     -l|--list)
         [ ! -d "$DB_DIR" ] && error "Nenhum pacote instalado ainda ($DB_DIR não existe)."
         if ! ls -1 "$DB_DIR" | grep "$PKG"; then
@@ -400,7 +475,7 @@ case "$ACTION" in
         # Checagem de pacote principal já instalado
         PKG_DB="$DB_DIR/$PKG"
         if [ -f "$PKG_DB/version" ]; then
-            INSTALLED_VERSION=$(cat "$PKG_DB/version" | tr -d '[:space:]')
+            INSTALLED_VERSION=$(tr -d '[:space:]' < "$PKG_DB/version")
             if [ "$INSTALLED_VERSION" = "$PKG_VERSION" ]; then
                 error "O pacote '$PKG-$PKG_VERSION' já está instalado."
             else
@@ -410,12 +485,42 @@ case "$ACTION" in
 
         # Resolve toda a árvore de dependências ([run] e [build])
         ROOT_PKG="$PKG"
+        OUTDATED=""
         ORDERED_DEPS=""
         resolve_deps "$PKG" ""
 
         ask_confirmation
 
         # Compila e instala cada pacote da fila em subshell isolada
+        for item in $ORDERED_DEPS; do
+            ( install_single "$item" ) || exit 1
+        done
+        ;;
+
+    -u|--update)
+        check_root
+
+        PKG_DB="$DB_DIR/$PKG"
+        [ ! -f "$PKG_DB/version" ] && error "Pacote '$PKG' não está instalado. Use 'apm $PKG -i' para instalar."
+
+        RECIPE_FILE=$(find_recipe "$PKG") || error "Receita '$PKG/${PKG}.apm' não encontrada em $REPO_DIR nem na pasta atual."
+        PKG_VERSION=$(grep '\[V\]' "$RECIPE_FILE" | sed 's/.*\[V\][[:space:]]*//' | tr -d '[:space:]')
+        [ -z "$PKG_VERSION" ] && error "[V] faltando em $PKG."
+
+        INSTALLED_VERSION=$(tr -d '[:space:]' < "$PKG_DB/version")
+        if [ "$INSTALLED_VERSION" = "$PKG_VERSION" ]; then
+            log "O pacote '$PKG-$PKG_VERSION' já está na versão mais recente."
+            exit 0
+        fi
+
+        log "Atualização: $PKG-$INSTALLED_VERSION -> $PKG-$PKG_VERSION"
+        ROOT_PKG="$PKG"
+        OUTDATED=""
+        ORDERED_DEPS=""
+        resolve_deps "$PKG" ""
+
+        ask_confirmation
+
         for item in $ORDERED_DEPS; do
             ( install_single "$item" ) || exit 1
         done
