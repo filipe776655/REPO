@@ -1,7 +1,7 @@
 # can be used https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz, but "ftp.gnu.org" is too slow".
 [D] https://gnu.c3sl.ufpr.br/ftp/bash/bash-5.3.tar.gz
 [H] 0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba
-[V] 5.3
+[V] 5.3.20
 [P] bash-noinfo.alpine.patch
 [P] fc-wraparound-sigill.chimera.patch
 [P] bash53-001.gnu.patch
