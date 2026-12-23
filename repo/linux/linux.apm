@@ -1,9 +1,9 @@
-[D] https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz
-[H] 0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae
-[V] 7.3.9
+[D] https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz
+[H] 42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+[V] 7.3.10
 [PRE_INSTALL] cp "$RECIPE_DIR/CONFIG-generate" .config && make LLVM=1 olddefconfig
 [Z] make -j$(nproc) LLVM=1 && mkdir -p "$PKG_DEST/boot" && cp arch/x86/boot/bzImage "$PKG_DEST/boot/vmlinuz" && cp System.map "$PKG_DEST/boot/System.map" && make LLVM=1 INSTALL_MOD_PATH="$PKG_DEST" DEPMOD=true modules_install && rm -f "$PKG_DEST"/lib/modules/*/build "$PKG_DEST"/lib/modules/*/source
-[POST_INSTALL] depmod 7.3.9-GENERATE
+[POST_INSTALL] depmod 7.3.10-GENERATE
 
 [build] bison
 [build] libelf
