@@ -54,6 +54,11 @@ setup_build_env() {
     export CXX=clang++
     export LDFLAGS="-fuse-ld=lld"
     export CXXFLAGS="$CFLAGS"
+    # Faz chamada de make herdar -j"$APM_TREADS" automaticamente
+    export MAKEFLAGS="-j$APM_TREADS"
+
+    # Faz o CMake/Ninja herdar as threads automaticamente
+    export CMAKE_BUILD_PARALLEL_LEVEL="$APM_TREADS"
 }
 
 check_root() {
