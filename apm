@@ -12,7 +12,7 @@ c_green='\033[1;32m'
 c_reset='\033[m'
 
 log() {
-    printf "${c_green}==>${c_reset} %s\n" "$1"
+    printf "${c_green}==>${c_reset} %s\n" "$1"?
 }
 
 error() {
@@ -261,7 +261,7 @@ build_cmake() {
         -DCMAKE_BUILD_TYPE=Release || error "Falha na configuração CMake."
 
     log "Compilando projeto..."
-    cmake --build build -j$(nproc) || error "Falha na compilação CMake."
+    cmake --build build -j"$APM_TREADS" || error "Falha na compilação CMake."
 
     log "Instalando no diretório de staging..."
     DESTDIR="$PKG_DEST" cmake --build build --target install || error "Falha no install CMake."
@@ -294,7 +294,7 @@ build_make() {
     fi
 
     log "Compilando projeto..."
-    make $MAKE_EXTRA_ARGS -j$(nproc) || error "Compilação falhou."
+    make $MAKE_EXTRA_ARGS -j"$APM_TREADS" || error "Compilação falhou."
 
     log "Instalando no diretório de staging..."
     make DESTDIR="$PKG_DEST" CONFIG_PREFIX="$PKG_DEST" $MAKE_EXTRA_ARGS install || error "Instalação no staging falhou."
