@@ -2,5 +2,6 @@
 [H] 5c33bcdccdf7bba02cd0be2d9621bb7db09187a0d9ed988d3babed6715ccb49d
 [V] 12.12.0
 [Z] make --enable-uefi-x86-64 --enable-bios
+[POST_INSTALL] printf "timeout: 3\n\n/Aster Linux\n    protocol: linux\n    path: boot():/vmlinuz\n    cmdline: root=/dev/ rw rootwait console=tty0 console=ttyS0,115200\n" > /boot/limine.conf
 
 [build] nasm
